@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tomorrow Borrowed · Browser check</title>
+<style>
+body{background:#14161c;color:#e6e0d4;font:15px/1.45 Georgia,serif;margin:0;padding:18px 24px;max-width:1100px}
+h1{font-size:22px;color:#f0c070;margin:0 0 4px}
+.sub{color:#9a917f;margin-bottom:14px}
+table{border-collapse:collapse;width:100%}
+td{border-bottom:1px solid #2c2f38;padding:6px 8px;vertical-align:top}
+td.k{width:230px;color:#cfc6b4}
+.PASS{color:#8fd88f;font-weight:bold}.FAIL{color:#ff7a6a;font-weight:bold}.WARN{color:#f0c070;font-weight:bold}.WAIT{color:#8fb8e0}
+#gl{width:320px;height:180px;border:1px solid #3a3326;display:block}
+#pad{width:320px;height:120px;border:2px dashed #6a5a3a;display:flex;align-items:center;justify-content:center;color:#bdb3a0;cursor:crosshair;user-select:none}
+#keys{width:320px;font:16px monospace;padding:6px;background:#0d0f14;color:#fff;border:1px solid #6a5a3a}
+pre{white-space:pre-wrap;background:#0d0f14;padding:10px;border:1px solid #3a3326;font:13px/1.4 Consolas,monospace}
+button{font:14px Georgia,serif;background:#3a3326;color:#f0e0c0;border:1px solid #6a5a3a;padding:5px 10px;cursor:pointer}
+.row{display:flex;gap:24px;flex-wrap:wrap;margin:12px 0}
+a{color:#f0c070}
+</style></head><body>
+<h1>Tomorrow Borrowed · browser check</h1>
+<div class="sub">Tests whether this browser can run the Godot web builds of Mission 1 and Mission 2. Every result is written as plain text in the summary at the bottom, so an AI agent can read it. The automatic tests finish in about 20 seconds; the keyboard and mouse tests need you to type a key and click the box.</div>
+<div class="row">
+ <div><canvas id="gl" width="320" height="180"></canvas><div class="sub">WebGL test drawing (a spinning orange triangle)</div></div>
+ <div>
+  <input id="keys" placeholder="Click here, then press any key (try W, J, Space)" autocomplete="off">
+  <div style="height:10px"></div>
+  <div id="pad">Click (or right-click) inside this box</div>
+ </div>
+</div>
+<table id="t"></table>
+<p><b>Summary (plain text)</b> <button id="copy">Copy</button></p>
+<pre id="sum">running…</pre>
+<p>Next steps: if everything above passes, try the <a href="godot/">tiny Godot test</a> (loads the same 37 MB game engine with an almost empty scene), then the AI play-mode builds of
+<a href="../ai/">Mission 1</a> and <a href="https://coletitus-commits.github.io/count-again-playtest/ai/">Mission 2</a>.</p>
+<script>
+const R = {}; const order = [];
+function set(k, status, detail){ if(!(k in R)) order.push(k); R[k] = {status, detail: String(detail)}; draw(); }
+function draw(){
+  const t = document.getElementById('t'); t.innerHTML = '';
+  for(const k of order){ const r = R[k]; const tr = document.createElement('tr');
+    tr.innerHTML = '<td class="k"></td><td><span class="'+r.status+'">'+r.status+'</span> &nbsp; <span class="d"></span></td>';
+    tr.querySelector('.k').textContent = k; tr.querySelector('.d').textContent = r.detail; t.appendChild(tr); }
+  document.getElementById('sum').textContent = 'BROWSER CHECK RESULTS (' + new Date().toISOString() + ')\n' + order.map(k => k + ': ' + R[k].status + ' - ' + R[k].detail).join('\n');
+}
+document.getElementById('copy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(document.getElementById('sum').textContent);
+
+set('JavaScript', 'PASS', 'scripts run. User agent: ' + navigator.userAgent);
+set('Screen', 'PASS', 'window ' + innerWidth + 'x' + innerHeight + ', device pixel ratio ' + devicePixelRatio + ', CPU threads reported: ' + (navigator.hardwareConcurrency||'?') + ', memory hint: ' + (navigator.deviceMemory ? navigator.deviceMemory + ' GB' : '?'));
+
+// WebAssembly: a tiny module exporting add(a,b)
+(async () => {
+  try {
+    if (typeof WebAssembly !== 'object') throw 'WebAssembly object missing';
+    const bytes = new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
+    const { instance } = await WebAssembly.instantiate(bytes);
+    const v = instance.exports.add(2, 3);
+    set('WebAssembly', v === 5 ? 'PASS' : 'FAIL', 'tiny module add(2,3) = ' + v + (typeof WebAssembly.instantiateStreaming === 'function' ? '; streaming compile available' : '; no streaming compile'));
+  } catch (e) { set('WebAssembly', 'FAIL', e); }
+})();
+set('Threads (not needed)', 'PASS', 'these builds are single-threaded. crossOriginIsolated=' + self.crossOriginIsolated + ', SharedArrayBuffer ' + (typeof SharedArrayBuffer));
+
+// WebGL 2 (Godot needs it) + software detection + draw + speed
+(function(){
+  const c = document.getElementById('gl');
+  let gl = null;
+  try { gl = c.getContext('webgl2', {preserveDrawingBuffer: true}); } catch(e) {}
+  const gl1 = gl ? null : (document.createElement('canvas').getContext('webgl'));
+  if (!gl) { set('WebGL 2', 'FAIL', gl1 ? 'only WebGL 1 is available; Godot 4 needs WebGL 2' : 'no WebGL at all (graphics disabled in this browser)'); return; }
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const ren = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const ven = ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+  const soft = /swiftshader|llvmpipe|software|basic render|mesa offscreen/i.test(ren);
+  set('WebGL 2', 'PASS', 'context created. GPU: ' + ren + ' (' + ven + '), max texture ' + gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  set('Graphics card', soft ? 'WARN' : 'PASS', soft ? 'SOFTWARE rendering (no graphics card). The games will run, but at about 1 frame every few seconds, so normal real-time play is not possible. Use the AI play mode builds, which only draw one frame per move.' : 'hardware graphics detected');
+  const vs = '#version 300 es\nin vec2 p; uniform float a; void main(){ float c=cos(a), s=sin(a); gl_Position=vec4(c*p.x-s*p.y, s*p.x+c*p.y, 0.0, 1.0); }';
+  const fs = '#version 300 es\nprecision mediump float; out vec4 o; void main(){ o=vec4(1.0,0.55,0.1,1.0); }';
+  function sh(t, src){ const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+  try {
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw gl.getProgramInfoLog(pr);
+    gl.useProgram(pr);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0.8,-0.7,-0.6,0.7,-0.6]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const ua = gl.getUniformLocation(pr, 'a');
+    function frame(a){ gl.clearColor(0.08,0.09,0.12,1); gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform1f(ua, a); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    frame(0);
+    const px = new Uint8Array(4); gl.readPixels(160, 90, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const ok = px[0] > 200 && px[1] > 100 && px[1] < 180;
+    set('WebGL drawing', ok ? 'PASS' : 'FAIL', 'shader compiled and drew; centre pixel = rgb(' + px[0] + ',' + px[1] + ',' + px[2] + ')' + (ok ? ' (orange as expected)' : ' (expected orange)'));
+    // animation speed for 3 s
+    let n = 0; const t0 = performance.now(); set('Frame rate (simple scene)', 'WAIT', 'measuring for 3 seconds…');
+    (function loop(){ n++; frame((performance.now()-t0)/500); if (performance.now()-t0 < 3000) requestAnimationFrame(loop); else {
+      const fps = n / ((performance.now()-t0)/1000);
+      set('Frame rate (simple scene)', fps >= 30 ? 'PASS' : (fps >= 5 ? 'WARN' : 'FAIL'), fps.toFixed(1) + ' frames per second for one triangle' + (fps < 30 ? '. This browser draws slowly or throttles animation; real-time play will be choppy' : ''));
+    }})();
+  } catch (e) { set('WebGL drawing', 'FAIL', e); }
+})();
+
+// Audio
+try { const AC = window.AudioContext || window.webkitAudioContext; const ac = new AC(); set('Audio', 'PASS', 'AudioContext created, state ' + ac.state + ' (sound starts after the first click; it is not needed to play)'); ac.close && ac.close(); } catch(e) { set('Audio', 'WARN', 'no audio: ' + e + ' (the game still runs without sound)'); }
+
+// Storage (Godot saves go to IndexedDB)
+try { localStorage.setItem('tb_check', '1'); localStorage.removeItem('tb_check'); set('Storage (localStorage)', 'PASS', 'works'); } catch(e) { set('Storage (localStorage)', 'WARN', e); }
+try { const rq = indexedDB.open('tb_check'); rq.onsuccess = () => { rq.result.close(); set('Storage (IndexedDB, used for saves)', 'PASS', 'works'); }; rq.onerror = () => set('Storage (IndexedDB, used for saves)', 'WARN', 'blocked; checkpoint saves will not persist'); } catch(e) { set('Storage (IndexedDB, used for saves)', 'WARN', e); }
+
+// Asset loading: first 4 MB of the real game files, to time the download
+async function probe(label, url, total){
+  try {
+    const t0 = performance.now();
+    const r = await fetch(url, { headers: { Range: 'bytes=0-4194303' }, cache: 'no-store' });
+    if (!r.ok) throw 'HTTP ' + r.status;
+    const buf = await r.arrayBuffer(); const s = (performance.now()-t0)/1000;
+    const mbps = buf.byteLength / 1048576 / s;
+    const est = total / 1048576 / mbps;
+    set(label, mbps > 1 ? 'PASS' : 'WARN', 'downloaded ' + (buf.byteLength/1048576).toFixed(1) + ' MB in ' + s.toFixed(1) + ' s (' + mbps.toFixed(1) + ' MB/s); the full ' + (total/1048576).toFixed(0) + ' MB file would take about ' + Math.ceil(est) + ' s' + (r.status === 206 ? '' : ' (server ignored the range request)'));
+  } catch (e) { set(label, 'FAIL', url + ': ' + e); }
+}
+setTimeout(async () => {
+  await probe('Download: game engine (index.wasm)', '../index.wasm', 37686550);
+  await probe('Download: game data (index.pck)', '../index.pck', 76554844);
+}, 400);
+
+// Keyboard and mouse
+set('Keyboard', 'WAIT', 'click the text box above and press a key');
+document.getElementById('keys').addEventListener('keydown', e => { set('Keyboard', 'PASS', 'got key "' + e.key + '" (code ' + e.code + ')'); });
+set('Mouse', 'WAIT', 'click inside the dashed box above');
+const pad = document.getElementById('pad');
+pad.addEventListener('mousedown', e => { const r = pad.getBoundingClientRect(); set('Mouse', 'PASS', (['left','middle','right'][e.button]||'button '+e.button) + ' button at ' + Math.round(e.clientX - r.left) + ',' + Math.round(e.clientY - r.top) + ' inside the box'); pad.textContent = 'Click received'; });
+pad.addEventListener('contextmenu', e => e.preventDefault());
+let moves = 0; pad.addEventListener('mousemove', () => { moves++; if (moves === 5) set('Mouse movement', 'PASS', 'pointer moves are reported'); });
+</script>
+</body></html>
