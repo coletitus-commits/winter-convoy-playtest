@@ -134,6 +134,19 @@ body {
 <div id="tb-help">The picture is redrawn once after each command. Everything the screen says is also written as text on the right. Commands go in the box at the bottom right (or click the quick buttons).</div>
 <script>
 window.TB_AI = true;
+// Agent browsers often stop or slow animation frames when the tab is not on screen. The game's loop runs on
+// animation frames, so in AI mode each frame request also gets a timer fallback: whichever fires first runs it.
+(function(){
+  const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
+  let id = 0; const live = new Map();
+  window.requestAnimationFrame = function(cb){
+    const k = ++id; let done = false;
+    const run = (t) => { if (done) return; done = true; const h = live.get(k); live.delete(k); if (h) { caf(h.r); clearTimeout(h.s); } cb(typeof t === 'number' ? t : performance.now()); };
+    live.set(k, { r: raf(run), s: setTimeout(run, 20) });
+    return k;
+  };
+  window.cancelAnimationFrame = function(k){ const h = live.get(k); if (h) { caf(h.r); clearTimeout(h.s); live.delete(k); } };
+})();
 window.tbQueue = [];
 (function(){
   const st = document.getElementById('tb-state'), inp = document.getElementById('tb-cmd'), busy = document.getElementById('tb-busy'), hist = document.getElementById('tb-hist');
@@ -151,7 +164,7 @@ window.tbQueue = [];
 
 <script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":76577044,"index.wasm":37686550},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":76577076,"index.wasm":37686550},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 GODOT_CONFIG.args = ["--fixed-fps", "30"];
 GODOT_CONFIG.canvasResizePolicy = 0;
